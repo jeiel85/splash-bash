@@ -1,4 +1,5 @@
 // dist/ 를 itch.io HTML 업로드용 zip 으로 묶는다(압축 루트에 index.html). 먼저 npm run build.
+// itch 의 HTML zip 제한(파일 수·크기·경로 길이)을 넘으면 묶지 않고 실패한다.
 // 의존성 없는 순수 Node: deflate 항목 + 중앙 디렉터리. CRC-32 는 직접 계산한다(zlib.crc32 는 Node 22.2+ 라 Node 20 에서 못 씀).
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -24,6 +25,25 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true })
   .sort();
 const files = walk(root);
 if (!files.some((f) => relative(root, f) === 'index.html')) throw new Error('dist/index.html 이 없습니다 — 먼저 npm run build');
+
+// itch.io HTML 업로드 제한(https://itch.io/docs/creators/html5 "ZIP file requirements") — 넘으면 업로드한 뒤에야
+// 실패하므로 묶기 전에 막는다. 크기는 압축을 푼 기준이라 파일을 읽기 전에 stat 으로 센다.
+const ITCH = { maxFiles: 1000, maxPathChars: 240, maxFileBytes: 200 * 2 ** 20, maxTotalBytes: 500 * 2 ** 20 };
+const MB = (n) => `${(n / 2 ** 20).toFixed(1)} MB`;
+const sizes = files.map((f) => statSync(f).size);
+const totalBytes = sizes.reduce((a, b) => a + b, 0);
+const problems = [];
+if (files.length > ITCH.maxFiles) problems.push(`파일 ${files.length}개 — 최대 ${ITCH.maxFiles}개`);
+if (totalBytes > ITCH.maxTotalBytes) problems.push(`압축을 푼 전체 크기 ${MB(totalBytes)} — 최대 ${MB(ITCH.maxTotalBytes)}`);
+files.forEach((f, i) => {
+  const name = relative(root, f).split(sep).join('/');
+  if (sizes[i] > ITCH.maxFileBytes) problems.push(`${name}: ${MB(sizes[i])} — 파일 하나 최대 ${MB(ITCH.maxFileBytes)}`);
+  if (name.length > ITCH.maxPathChars) problems.push(`${name.slice(0, 60)}…: 경로 ${name.length}자 — 최대 ${ITCH.maxPathChars}자`);
+});
+if (problems.length) {
+  console.error(`itch.io HTML 업로드 제한을 넘습니다(${root}/):\n  - ${problems.join('\n  - ')}`);
+  process.exit(1);
+}
 
 // 빌드 파일 중 가장 늦은 수정 시각(DOS 형식) — 같은 빌드를 다시 묶으면 같은 zip 이 나온다
 const when = new Date(Math.max(...files.map((f) => statSync(f).mtimeMs)));
@@ -78,4 +98,5 @@ end.writeUInt32LE(offset, 16);
 mkdirSync('release', { recursive: true });
 const zip = Buffer.concat([...locals, ...central, end]);
 writeFileSync(out, zip);
-console.log(`${out}: v${version}, ${files.length} files, ${(zip.length / 1024).toFixed(0)} kB`);
+console.log(`${out}: v${version}, ${files.length} files, ${(zip.length / 1024).toFixed(0)} kB`
+  + ` (itch 제한: 파일 ${files.length}/${ITCH.maxFiles}개, 압축 푼 크기 ${MB(totalBytes)}/${MB(ITCH.maxTotalBytes)})`);
