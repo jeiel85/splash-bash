@@ -7,7 +7,7 @@ import { HAT_IDS, WEAPON_IDS } from '../src/types';
 import { lockFailureText } from '../src/ui/menu';
 import { roomCodeHint } from '../src/ui/profile';
 import { sanitizeName } from '../src/net/protocol';
-import { botName } from '../src/game/bots';
+import { botName, localBotName } from '../src/game/bots';
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
@@ -86,6 +86,29 @@ describe('언어별 결과', () => {
     expect(lockFailureText('failed', false)).toBe(t('lock.failed'));
     expect(lockFailureText('failed', true)).toBe(t('lock.embedded'));
     expect(lockFailureText('unsupported', true)).toBe(t('lock.unsupported'));
+  });
+
+  it('봇 이름은 받은 이름의 언어와 상관없이 내 화면 언어로 보인다(언어가 섞인 방)', () => {
+    setLang('ko');
+    const koHost = [0, 1, 9].map(botName);
+    setLang('en');
+    const enHost = [0, 1, 9].map(botName);
+    // 영어 손님이 한국어 방장의 봇을, 한국어 손님이 영어 방장의 봇을 본다
+    expect(koHost.map(localBotName)).toEqual(enHost);
+    setLang('ko');
+    expect(enHost.map(localBotName)).toEqual(koHost);
+    expect(koHost.map(localBotName)).toEqual(koHost);
+    // 목록에 없는 이름(사람 이름·다른 버전의 봇 이름)은 그대로
+    expect(localBotName('Splasher')).toBe('Splasher');
+    expect(localBotName('')).toBe('');
+  });
+
+  it('두 언어의 봇 이름 목록은 길이가 같고, 이름이 언어 안팎에서 겹치지 않는다(자리로 짝지음)', () => {
+    const lists = LANGS.map((l) => STRING_TABLES[l]['bot.names'].split(','));
+    for (const list of lists) expect(list.length).toBe(lists[0].length);
+    const all = lists.flat();
+    expect(new Set(all).size).toBe(all.length);
+    for (const n of all) expect(n.trim()).toBe(n);
   });
 
   it('처음 닉네임 조합은 두 언어 모두 이름 길이 상한(14자) 안', () => {

@@ -18,7 +18,7 @@ import type { DamageSource, GameMode, MatchState, PeerId, PlayerInfo, TeamId } f
 import { isInWater, solvePadLaunch, type GameMap, type SpawnPoint } from '../world/map';
 import { Avatar } from './avatar';
 import { BotActor, RemoteActor, Vitality } from './actors';
-import { BotBrain, BotDirector, botName, botShotDirection } from './bots';
+import { BotBrain, BotDirector, botName, botShotDirection, localBotName } from './bots';
 import { MatchHost, MatchView, nameTagColor, pickBotColor, pickBotToRemove, playerColor, type MatchStateView } from './match';
 import { PlayerBody } from './playerBody';
 import { ProjectileSystem, type HitTarget } from './projectiles';
@@ -63,6 +63,9 @@ const _v2 = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _color = new THREE.Color();
+
+/** 화면에 보일 이름 — 봇은 방장 언어로 온 이름을 내 언어로 바꾼다(동기화 값·비교에는 info.name 그대로) */
+const shownName = (info: PlayerInfo): string => (info.isBot ? localBotName(info.name) : info.name);
 
 /**
  * 한 판(방) 동안의 게임. 로컬 플레이어 조작, 원격 플레이어 보간, 호스트 역할(경기·봇),
@@ -227,7 +230,7 @@ export class Game extends Emitter<GameEvents> {
     if (!r) {
       r = new RemoteActor(info, this.makeAvatar(info));
       this.remotes.set(info.id, r);
-      this.hud.toast(i18n('toast.joined', { name: info.name }));
+      this.hud.toast(i18n('toast.joined', { name: shownName(info) }));
       this.sfx.play('click');
     } else {
       r.info = info;
@@ -267,7 +270,7 @@ export class Game extends Emitter<GameEvents> {
     const r = this.remotes.get(id);
     if (!r) return;
     // 말이 없어 이미 "연결이 끊겼어요" 를 알린 사람은 다시 알리지 않는다(전송 계층의 떠남 알림은 10초 넘게 늦다)
-    if (!this.silenceNoticed.delete(id)) this.hud.toast(i18n('toast.left', { name: r.info.name }));
+    if (!this.silenceNoticed.delete(id)) this.hud.toast(i18n('toast.left', { name: shownName(r.info) }));
     r.avatar.dispose();
     this.remotes.delete(id);
     // 떠난 사람에게 보낼 명중은 받을 권한자가 없다
@@ -396,7 +399,8 @@ export class Game extends Emitter<GameEvents> {
       // 봇 id 는 호스트마다 다르게(bot-<내 id 앞 4자>-N): 따로 시작한 두 호스트가 합쳐질 때 진 쪽 봇과 이긴 쪽 봇이
       // 같은 id 로 섞이지 않는다(진 쪽 손님 화면의 봇 교체, 사라진 봇을 향한 명중이 엉뚱한 봇에 가는 일 방지).
       // 이름은 이어받은 봇(이전 호스트가 만든 봇)과 겹치지 않게 고른다
-      const names = new Set([...this.bots.values()].map((b) => b.info.name));
+      // 이어받은 봇 이름은 다른 언어일 수 있어 내 언어로 바꿔 비교한다(화면마다 같은 이름 두 개로 보이지 않게)
+      const names = new Set([...this.bots.values()].map((b) => localBotName(b.info.name)));
       const prefix = `bot-${this.session.selfId.slice(0, 4)}-`;
       let n = this.botSeq++;
       while (names.has(botName(n)) || this.bots.has(prefix + n)) n = this.botSeq++;
@@ -474,13 +478,14 @@ export class Game extends Emitter<GameEvents> {
   }
 
   private nameOf(id: PeerId): string {
-    return this.infoOf(id)?.name ?? '???';
+    const info = this.infoOf(id);
+    return info ? shownName(info) : '???';
   }
 
   private makeAvatar(info: PlayerInfo): Avatar {
     const color = this.colorOf(info.id, info);
     const nameColor = this.nameColor(info.id);
-    const avatar = new Avatar(this.assets, info.name + (info.isBot ? ' 🤖' : ''), color, info.cosmetics.hat, nameColor);
+    const avatar = new Avatar(this.assets, shownName(info) + (info.isBot ? ' 🤖' : ''), color, info.cosmetics.hat, nameColor);
     avatar.root.userData.appliedColor = color;
     avatar.root.userData.appliedNameColor = nameColor;
     avatar.effects = this.fx;
@@ -495,7 +500,7 @@ export class Game extends Emitter<GameEvents> {
   private refreshAvatar(a: RemoteActor | BotActor): void {
     const color = this.colorOf(a.info.id, a.info);
     const nameColor = this.nameColor(a.info.id);
-    a.avatar.setIdentity(a.info.name + (a.info.isBot ? ' 🤖' : ''), color, a.info.cosmetics.hat, nameColor);
+    a.avatar.setIdentity(shownName(a.info) + (a.info.isBot ? ' 🤖' : ''), color, a.info.cosmetics.hat, nameColor);
     a.avatar.root.userData.appliedColor = color;
     a.avatar.root.userData.appliedNameColor = nameColor;
   }
@@ -853,10 +858,10 @@ export class Game extends Emitter<GameEvents> {
     if (silent === this.silenceNoticed.has(id)) return;
     if (silent) {
       this.silenceNoticed.add(id);
-      this.hud.toast(i18n('toast.silent', { name: r.info.name }));
+      this.hud.toast(i18n('toast.silent', { name: shownName(r.info) }));
     } else {
       this.silenceNoticed.delete(id);
-      this.hud.toast(i18n('toast.back', { name: r.info.name }));
+      this.hud.toast(i18n('toast.back', { name: shownName(r.info) }));
     }
   }
 
@@ -1048,7 +1053,7 @@ export class Game extends Emitter<GameEvents> {
     const add = (info: PlayerInfo, isSelf: boolean) => {
       const line = scores?.[info.id];
       rows.push({
-        id: info.id, name: info.name, color: this.colorOf(info.id), team: this.teamOf(info.id),
+        id: info.id, name: shownName(info), color: this.colorOf(info.id), team: this.teamOf(info.id),
         splashes: line?.splashes ?? 0, soaked: line?.soaked ?? 0, isSelf, isBot: info.isBot,
         isHost: info.id === hostId, ping: isSelf ? 0 : this.pings.get(info.id) ?? null,
       });

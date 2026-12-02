@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BALLOON, BOT, PLAYER, STREAM, TANK, WEAPONS } from '../config';
-import { tList } from '../i18n';
+import { LANGS, STRING_TABLES, tList } from '../i18n';
 import { emptyIntent, type Intent } from '../core/input';
 import { mulberry32 } from '../core/rng';
 import { WEAPON_IDS, type PeerId, type ScoreLine, type TeamId, type WeaponId } from '../types';
@@ -62,10 +62,25 @@ export interface BotSkill {
 export type BotMode = 'wander' | 'engage' | 'refill' | 'retreat';
 
 
-/** 봇 이름(방장 화면 언어로 — 다른 참가자에게는 방장이 정한 이름이 그대로 간다) */
+/** 봇 이름(방장 화면 언어로 — 네트워크로는 이 이름이 가고, 각 화면은 localBotName 으로 바꿔 보여 준다) */
 export function botName(index: number): string {
   const names = tList('bot.names');
   return names[index % names.length];
+}
+
+/**
+ * 봇 이름을 내 화면 언어로 바꾼다.
+ * Input: 네트워크로 받은 봇 이름(방장 언어)
+ * Output: 같은 자리의 내 언어 이름. 어느 언어 목록에도 없는 이름(다른 버전의 방장 등)은 그대로
+ * 왜: 봇 이름은 방장이 정해 동기화하는 값이라 언어가 섞인 방에서는 손님에게 방장 언어 이름이 보였다.
+ *     두 언어 목록은 같은 순서·길이로 짝지어 있다(tests/i18n.test.ts 가 확인).
+ */
+export function localBotName(name: string): string {
+  for (const l of LANGS) {
+    const i = STRING_TABLES[l]['bot.names'].split(',').indexOf(name);
+    if (i >= 0) return tList('bot.names')[i] ?? name;
+  }
+  return name;
 }
 
 const DEG = Math.PI / 180;
