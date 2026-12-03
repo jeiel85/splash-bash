@@ -5,7 +5,9 @@
 import type { DamageSource, WeaponId } from './types';
 import { t } from './i18n';
 
-export const GAME_VERSION = '0.2.0';
+// 메뉴에 보이는 버전. package.json과 따로 올리다 어긋나지 않게 빌드 때 그 값을 넣는다(#4, vite.config.ts).
+declare const __GAME_VERSION__: string;
+export const GAME_VERSION = __GAME_VERSION__;
 
 export const PLAYER = {
   radius: 0.4,
@@ -65,6 +67,10 @@ export const TANK = {
   poolPerSec: 60,
   /** 이 이하면 "물 부족" 경고 */
   lowThreshold: 20,
+  /** 경고 뒤 이만큼 다시 차야 다음 경고를 낸다. lowThreshold 근처를 오가며 경고음이 반복되지 않게 그 두 배로 둔다 */
+  get lowRearm(): number {
+    return this.lowThreshold * 2;
+  },
 } as const;
 
 export interface WeaponDef {

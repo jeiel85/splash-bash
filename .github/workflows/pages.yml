@@ -36,6 +36,10 @@ jobs:
           npm run typecheck
           npx vitest run
 
+      # CI와 같은 라이선스 고지 검사(#4): 의존성이 바뀌었는데 고지가 낡은 채 배포되지 않게
+      - name: Check license notices
+        run: node tools/licenses.mjs --check
+
       - name: Build
         run: npx vite build
 
