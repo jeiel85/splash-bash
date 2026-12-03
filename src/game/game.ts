@@ -773,7 +773,7 @@ export class Game extends Emitter<GameEvents> {
       if (this.arsenal.lowWater && !this.lowWaterWarned) {
         this.lowWaterWarned = true;
         this.sfx.play('lowWater');
-      } else if (this.arsenal.tank > 40) {
+      } else if (this.arsenal.tank > TANK.lowRearm) {
         this.lowWaterWarned = false;
       }
     }
